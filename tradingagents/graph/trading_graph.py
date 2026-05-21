@@ -11,6 +11,28 @@ import yfinance as yf
 
 logger = logging.getLogger(__name__)
 
+import re as _re
+
+_KR_CODE_RE = _re.compile(r"^\d{6}(\.(KS|KQ))?$", _re.IGNORECASE)
+_KR_BENCHMARKS = {"KS11", "KQ11"}
+
+
+def _is_korean_ticker(ticker: str, benchmark: str = "") -> bool:
+    """6자리 코드(.KS/.KQ 허용) 또는 한국 지수 벤치마크면 True."""
+    t = (ticker or "").strip()
+    return bool(_KR_CODE_RE.match(t)) or benchmark in _KR_BENCHMARKS
+
+
+def _fdr_returns(symbol: str, start: str, end: str):
+    """FDR 종가 시계열 (한국 종목/지수). 실패 시 None."""
+    import FinanceDataReader as fdr
+
+    df = fdr.DataReader(symbol, start, end)
+    if df is None or df.empty or "Close" not in df.columns:
+        return None
+    return df
+
+
 from langgraph.prebuilt import ToolNode
 
 from tradingagents.llm_clients import create_llm_client
@@ -227,8 +249,14 @@ class TradingAgentsGraph:
             end = start + timedelta(days=holding_days + 7)  # buffer for weekends/holidays
             end_str = end.strftime("%Y-%m-%d")
 
-            stock = yf.Ticker(ticker).history(start=trade_date, end=end_str)
-            bench = yf.Ticker(benchmark).history(start=trade_date, end=end_str)
+            if _is_korean_ticker(ticker, benchmark):
+                stock = _fdr_returns(ticker, trade_date, end_str)
+                bench = _fdr_returns(benchmark, trade_date, end_str)
+                if stock is None or bench is None:
+                    return None, None, None
+            else:
+                stock = yf.Ticker(ticker).history(start=trade_date, end=end_str)
+                bench = yf.Ticker(benchmark).history(start=trade_date, end=end_str)
 
             if len(stock) < 2 or len(bench) < 2:
                 return None, None, None
