@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 import tradingagents.default_config as dc
+from tradingagents.dataflows import config as cfg_mod
 from tradingagents.dataflows.config import set_config
 from tradingagents.dataflows import interface
 
@@ -12,11 +13,16 @@ from tradingagents.dataflows import interface
 @pytest.mark.unit
 class KoreaVendorRoutingTests(unittest.TestCase):
     def setUp(self):
+        # set_config 는 dict-valued keys 를 deep-merge 하므로 이전 테스트의
+        # tool_vendors 잔여 키가 leak될 수 있다. 모듈 _config를 None으로 reset.
+        cfg_mod._config = None
+        cfg_mod.initialize_config()
         cfg = copy.deepcopy(dc.DEFAULT_CONFIG)
         cfg["data_vendors"] = {
             "core_stock_apis": "korea", "technical_indicators": "korea",
             "fundamental_data": "korea", "news_data": "korea",
         }
+        cfg["tool_vendors"] = {}
         set_config(cfg)
 
     def test_korea_in_vendor_list(self):
