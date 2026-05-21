@@ -34,6 +34,11 @@ dependencies = [
     "pykrx>=1.0.51",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
 [project.scripts]
 tradingagents = "cli.main:app"
 
