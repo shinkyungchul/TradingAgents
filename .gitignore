@@ -217,3 +217,9 @@ __marimo__/
 
 # Cache
 **/data_cache/
+
+# Superpowers brainstorm sessions (visual companion mockups)
+.superpowers/
+
+# Claude Code local config
+.claude/
