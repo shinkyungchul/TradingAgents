@@ -10,12 +10,30 @@ from ._common import normalize_kr_ticker
 from ..config import get_config
 
 _HEADERS = {"User-Agent": "Mozilla/5.0 (TradingAgents Korea vendor)"}
-_NEWS_URL = "https://finance.naver.com/item/news_news.naver?code={code}"
+# news_news.naver is an AJAX endpoint that returns an empty search-form shell
+# unless called with Referer + XHR headers AND the page/clusterId query params
+# that the iframe in news.naver supplies.
+_NEWS_URL = (
+    "https://finance.naver.com/item/news_news.naver"
+    "?code={code}&page=1&clusterId="
+)
+_NEWS_REFERER = "https://finance.naver.com/item/news.naver?code={code}"
 _SEARCH_URL = "https://finance.naver.com/news/news_search.naver?q={query}"
 
 
 def _fetch_html(url: str) -> str:
     resp = requests.get(url, headers=_HEADERS, timeout=10)
+    resp.encoding = "euc-kr"
+    resp.raise_for_status()
+    return resp.text
+
+
+def _fetch_item_news(code: str) -> str:
+    """Item news listing via Naver's AJAX endpoint. Requires Referer + XHR."""
+    headers = dict(_HEADERS)
+    headers["Referer"] = _NEWS_REFERER.format(code=code)
+    headers["X-Requested-With"] = "XMLHttpRequest"
+    resp = requests.get(_NEWS_URL.format(code=code), headers=headers, timeout=10)
     resp.encoding = "euc-kr"
     resp.raise_for_status()
     return resp.text
@@ -41,7 +59,7 @@ def _parse_rows(html: str):
 def get_news(ticker: str, start_date: str, end_date: str) -> str:
     code = normalize_kr_ticker(ticker)
     try:
-        html = _fetch_html(_NEWS_URL.format(code=code))
+        html = _fetch_item_news(code)
         rows = _parse_rows(html)
     except Exception as e:
         return f"뉴스 일시 조회 불가 ({code}): {e}"

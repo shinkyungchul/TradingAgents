@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -18,7 +18,7 @@ _SAMPLE_HTML = """
 @pytest.mark.unit
 class KoreaNewsTests(unittest.TestCase):
     def test_get_news_formats_and_filters(self):
-        with patch("tradingagents.dataflows.korea.news._fetch_html",
+        with patch("tradingagents.dataflows.korea.news._fetch_item_news",
                    return_value=_SAMPLE_HTML), \
              patch("tradingagents.dataflows.korea.news.normalize_kr_ticker",
                    return_value="005930"):
@@ -28,7 +28,7 @@ class KoreaNewsTests(unittest.TestCase):
         self.assertIn("## 005930", out)
 
     def test_get_news_no_results(self):
-        with patch("tradingagents.dataflows.korea.news._fetch_html",
+        with patch("tradingagents.dataflows.korea.news._fetch_item_news",
                    return_value="<table class='type5'></table>"), \
              patch("tradingagents.dataflows.korea.news.normalize_kr_ticker",
                    return_value="005930"):
@@ -43,9 +43,28 @@ class KoreaNewsTests(unittest.TestCase):
         self.assertIn("## Global Market News", out)
 
     def test_fetch_failure_is_informational(self):
-        with patch("tradingagents.dataflows.korea.news._fetch_html",
+        with patch("tradingagents.dataflows.korea.news._fetch_item_news",
                    side_effect=Exception("network down")), \
              patch("tradingagents.dataflows.korea.news.normalize_kr_ticker",
                    return_value="005930"):
             out = get_news("005930", "2024-05-09", "2024-05-10")
         self.assertIn("뉴스 일시 조회 불가", out)
+
+    def test_fetch_item_news_sets_ajax_headers(self):
+        """Naver `news_news.naver` AJAX endpoint requires Referer + XHR header.
+        Without them it returns an empty search-form shell (5KB, 0 rows)."""
+        from tradingagents.dataflows.korea import news as mod
+        fake_resp = MagicMock(text="", content=b"")
+        fake_resp.raise_for_status = MagicMock()
+        with patch("tradingagents.dataflows.korea.news.requests.get",
+                   return_value=fake_resp) as g:
+            mod._fetch_item_news("005930")
+        call = g.call_args
+        headers = call.kwargs.get("headers", {})
+        self.assertIn("Referer", headers)
+        self.assertIn("005930", headers["Referer"])
+        self.assertEqual(headers.get("X-Requested-With"), "XMLHttpRequest")
+        # URL should include page= and clusterId= which Naver requires for list mode
+        url = call.args[0] if call.args else call.kwargs.get("url", "")
+        self.assertIn("code=005930", url)
+        self.assertIn("clusterId=", url)
