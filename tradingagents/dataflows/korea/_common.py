@@ -13,16 +13,29 @@ _SUFFIX_RE = re.compile(r"\.(KS|KQ)$", re.IGNORECASE)
 
 @lru_cache(maxsize=1)
 def _name_code_maps():
-    """{종목명: 코드}, {코드: 시장} 매핑을 pykrx 로 1회 구성 후 캐시."""
-    from pykrx import stock
+    """{종목명: 코드}, {코드: 시장} 매핑을 1회 구성 후 캐시.
 
-    name_to_code, code_to_market = {}, {}
-    for market in ("KOSPI", "KOSDAQ"):
-        for code in stock.get_market_ticker_list(market=market):
-            name = stock.get_market_ticker_name(code)
-            name_to_code[name] = code
-            code_to_market[code] = market
-    return name_to_code, code_to_market
+    FDR primary (인증 불필요), pykrx fallback (KRX_ID/PW 필요).
+    pykrx는 2025년부터 일부 엔드포인트가 KRX 로그인을 요구해 종목명 lookup이
+    실패하므로 FDR를 우선 시도한다.
+    """
+    try:
+        import FinanceDataReader as fdr
+        df = fdr.StockListing("KRX")
+        if df is None or df.empty:
+            raise RuntimeError("FDR StockListing returned empty")
+        name_to_code = dict(zip(df["Name"], df["Code"]))
+        code_to_market = dict(zip(df["Code"], df["Market"]))
+        return name_to_code, code_to_market
+    except Exception:
+        from pykrx import stock
+        name_to_code, code_to_market = {}, {}
+        for market in ("KOSPI", "KOSDAQ"):
+            for code in stock.get_market_ticker_list(market=market):
+                name = stock.get_market_ticker_name(code)
+                name_to_code[name] = code
+                code_to_market[code] = market
+        return name_to_code, code_to_market
 
 
 def _name_to_code(name: str):
