@@ -32,6 +32,8 @@ dependencies = [
     "yfinance>=0.2.63",
     "finance-datareader>=0.9.96",
     "pykrx>=1.0.51",
+    "streamlit>=1.40.0",
+    "plotly>=5.24.0",
 ]
 
 [dependency-groups]
