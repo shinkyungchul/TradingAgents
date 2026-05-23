@@ -14,14 +14,32 @@ import threading
 from webui import db, parser
 
 
-def _spawn(ticker: str, trade_date: str) -> subprocess.Popen:
-    """별도 함수 — 테스트에서 patch."""
+def _spawn(
+    ticker: str,
+    trade_date: str,
+    model_cfg: dict | None = None,
+) -> subprocess.Popen:
+    """별도 함수 — 테스트에서 patch.
+
+    model_cfg: {"provider": ..., "deep_llm": ..., "quick_llm": ...} → subprocess env에
+    TRADINGAGENTS_* override로 주입. DEFAULT_CONFIG 가 import 시점에 이 env vars를 읽음.
+    """
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env_file = os.path.join(project_root, ".env")
     cmd = ["uv", "run"]
     if os.path.exists(env_file):
         cmd += ["--env-file", env_file]
     cmd += ["python", "-X", "utf8", "-m", "webui._runner_entry", ticker, trade_date]
+
+    env = os.environ.copy()
+    if model_cfg:
+        if model_cfg.get("provider"):
+            env["TRADINGAGENTS_LLM_PROVIDER"] = model_cfg["provider"]
+        if model_cfg.get("deep_llm"):
+            env["TRADINGAGENTS_DEEP_THINK_LLM"] = model_cfg["deep_llm"]
+        if model_cfg.get("quick_llm"):
+            env["TRADINGAGENTS_QUICK_THINK_LLM"] = model_cfg["quick_llm"]
+
     return subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
@@ -30,6 +48,7 @@ def _spawn(ticker: str, trade_date: str) -> subprocess.Popen:
         encoding="utf-8",
         bufsize=1,
         cwd=project_root,
+        env=env,
     )
 
 
@@ -118,8 +137,19 @@ def _drain(db_path: str, run_id: str, proc: subprocess.Popen) -> None:
             )
 
 
-def start(db_path: str, *, run_id: str, ticker: str, trade_date: str) -> threading.Thread | None:
-    """Popen 시작 + drain thread 시작. 메인 스레드 즉시 반환."""
+def start(
+    db_path: str,
+    *,
+    run_id: str,
+    ticker: str,
+    trade_date: str,
+    model_cfg: dict | None = None,
+) -> threading.Thread | None:
+    """Popen 시작 + drain thread 시작. 메인 스레드 즉시 반환.
+
+    model_cfg: sidebar에서 선택한 {"provider", "deep_llm", "quick_llm"} 전달 시
+    subprocess의 TRADINGAGENTS_* env로 주입됨.
+    """
     existing = db.get_run(db_path, run_id)
     if existing and existing.get("status") == "running" and existing.get("pid"):
         if _is_alive(existing["pid"]):
@@ -127,7 +157,7 @@ def start(db_path: str, *, run_id: str, ticker: str, trade_date: str) -> threadi
             return None
     if not existing:
         db.create_run(db_path, run_id=run_id, ticker=ticker, trade_date=trade_date)
-    proc = _spawn(ticker, trade_date)
+    proc = _spawn(ticker, trade_date, model_cfg=model_cfg)
     db.set_pid(db_path, run_id, proc.pid)
     t = threading.Thread(target=_drain, args=(db_path, run_id, proc), daemon=True)
     t.start()

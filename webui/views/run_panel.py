@@ -53,7 +53,8 @@ def render(db_path: str, *, ticker: str | None, model_cfg: dict) -> None:
                 quick_llm=model_cfg["quick_llm"],
             )
             runner.start(db_path, run_id=run_id, ticker=ticker,
-                         trade_date=trade_date.isoformat())
+                         trade_date=trade_date.isoformat(),
+                         model_cfg=model_cfg)
             st.session_state["active_run_id"] = run_id
             st.session_state["selected_run_id"] = run_id
             st.rerun()
