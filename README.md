@@ -259,6 +259,24 @@ We welcome contributions from the community! Whether it's fixing a bug, improvin
 
 Past contributions, including code, design feedback, and bug reports, are credited per release in [`CHANGELOG.md`](CHANGELOG.md).
 
+## 웹 UI (Streamlit)
+
+CLI 대신 브라우저에서 사용하려면:
+
+```bash
+uv sync
+uv run --env-file .env streamlit run webui/app.py --server.address 127.0.0.1
+```
+
+기본 주소: `http://127.0.0.1:8501`.
+
+요구사항:
+- `.env`에 `ANTHROPIC_API_KEY` (필수), `DART_API_KEY` (선택, 한국 재무 데이터).
+- 인증·HTTPS·외부 노출은 적용되지 않았습니다 — **로컬 전용**.
+
+지원 종목: 6자리 KRX 코드(예: `005930`) 또는 한국어 종목명(`삼성전자`).
+SQLite 캐시: `<data_cache_dir>/webui.sqlite3`.
+
 ## Citation
 
 Please reference our work if you find *TradingAgents* provides you with some help :)
