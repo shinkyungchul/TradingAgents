@@ -11,8 +11,6 @@ import signal
 import subprocess
 import sys
 import threading
-from typing import Any
-
 from webui import db, parser
 
 
@@ -96,7 +94,15 @@ def _drain(db_path: str, run_id: str, proc: subprocess.Popen) -> None:
                 final_emitted = True
             elif ev["event"] == "error":
                 error_text = ev["message"]
-        proc.wait(timeout=30)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            # 자식 프로세스가 stdout EOF 이후에도 30초간 종료 안 됨 → 강제 kill
+            _kill_pid(proc.pid)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
     finally:
         # 종료 처리
         if not final_emitted:
@@ -112,9 +118,14 @@ def _drain(db_path: str, run_id: str, proc: subprocess.Popen) -> None:
             )
 
 
-def start(db_path: str, *, run_id: str, ticker: str, trade_date: str) -> threading.Thread:
+def start(db_path: str, *, run_id: str, ticker: str, trade_date: str) -> threading.Thread | None:
     """Popen 시작 + drain thread 시작. 메인 스레드 즉시 반환."""
-    if not db.get_run(db_path, run_id):
+    existing = db.get_run(db_path, run_id)
+    if existing and existing.get("status") == "running" and existing.get("pid"):
+        if _is_alive(existing["pid"]):
+            # 이미 실행 중 — 새 process 생성 금지
+            return None
+    if not existing:
         db.create_run(db_path, run_id=run_id, ticker=ticker, trade_date=trade_date)
     proc = _spawn(ticker, trade_date)
     db.set_pid(db_path, run_id, proc.pid)
@@ -127,6 +138,8 @@ def cancel(db_path: str, run_id: str) -> None:
     row = db.get_run(db_path, run_id)
     if not row:
         return
+    if row.get("status") != "running":
+        return  # 이미 종료된 run — 덮어쓰지 않음
     pid = row.get("pid") or 0
     if pid and _is_alive(pid):
         _kill_pid(pid)

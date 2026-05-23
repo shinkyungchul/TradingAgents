@@ -4,11 +4,9 @@
 """
 import os
 import tempfile
-import threading
-import time
 import unittest
 from io import StringIO
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from webui import db, parser, runner
 
@@ -57,6 +55,7 @@ class RunnerStartTests(unittest.TestCase):
             handle = runner.start(self.db_path, run_id="r1",
                                   ticker="005930", trade_date="2026-05-21")
             handle.join(timeout=5)
+            self.assertFalse(handle.is_alive(), "drain thread did not finish in time")
 
         run = db.get_run(self.db_path, "r1")
         self.assertEqual(run["pid"], 99999)
@@ -72,6 +71,7 @@ class RunnerStartTests(unittest.TestCase):
             handle = runner.start(self.db_path, run_id="r2",
                                   ticker="X", trade_date="2026-05-21")
             handle.join(timeout=5)
+            self.assertFalse(handle.is_alive(), "drain thread did not finish in time")
 
         run = db.get_run(self.db_path, "r2")
         self.assertEqual(run["status"], "failed")
@@ -89,6 +89,7 @@ class RunnerStartTests(unittest.TestCase):
             h = runner.start(self.db_path, run_id="r3",
                              ticker="X", trade_date="2026-05-21")
             h.join(timeout=5)
+            self.assertFalse(h.is_alive(), "drain thread did not finish in time")
 
         analysts = db.get_analysts(self.db_path, "r3")
         self.assertIn("분석 본문", analysts["market"]["report"])
