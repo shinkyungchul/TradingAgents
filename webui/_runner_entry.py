@@ -1,6 +1,6 @@
 """subprocess 진입점.
 
-사용: python -X utf8 webui/_runner_entry.py <ticker> <trade_date>
+사용: python -m webui._runner_entry <ticker> <date>
 stdout 으로 ::WEBUI:: 이벤트만 emit, 그 외 로그는 stderr.
 """
 from __future__ import annotations
@@ -8,13 +8,16 @@ from __future__ import annotations
 import re
 import sys
 import traceback
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from webui import parser
-from webui.ANALYSTS import STAGES, REPORT_SECTION_TO_STAGE
+from webui.ANALYSTS import STAGES, STAGE_KEYS, REPORT_SECTION_TO_STAGE
+
+if TYPE_CHECKING:
+    from tradingagents.graph.trading_graph import TradingAgentsGraph
 
 
-def _build_graph():
+def _build_graph() -> "TradingAgentsGraph":
     """별도 함수로 분리 — 테스트에서 patch 가능."""
     from tradingagents.graph.trading_graph import TradingAgentsGraph
     return TradingAgentsGraph()
@@ -54,7 +57,8 @@ def run(*, ticker: str, trade_date: str) -> int:
     """propagate 실행 + 이벤트 emit. 성공 0, 실패 1."""
     try:
         # 4 selectable analysts 모두 emit start (CLI 기본값과 일치)
-        for stage in ["market", "social", "news", "fundamentals"]:
+        # 주의: graph 빌드 실패 시 이 시작 이벤트는 done 없이 남음 (reader가 처리).
+        for stage in STAGE_KEYS[:4]:  # 4 selectable analysts (rest are fixed teams)
             _emit(parser.emit_analyst_start(stage))
 
         graph = _build_graph()
@@ -69,8 +73,8 @@ def run(*, ticker: str, trade_date: str) -> int:
 
         # 나머지 stage (research/trader 등) 가 위에서 done이 안 됐을 경우 보강
         all_keys = [s["key"] for s in STAGES]
-        emitted_done = {sec_stage for sec_stage in REPORT_SECTION_TO_STAGE.values()
-                        if (isinstance(state, dict) and state.get(_section_for_stage(sec_stage)))}
+        emitted_done = {stage for section, stage in REPORT_SECTION_TO_STAGE.items()
+                        if isinstance(state, dict) and state.get(section)}
         for k in all_keys:
             if k not in emitted_done:
                 _emit(parser.emit_analyst_done(k))  # 빈 단계라도 닫아준다
@@ -89,13 +93,6 @@ def run(*, ticker: str, trade_date: str) -> int:
         msg = f"{type(e).__name__}: {e}\n{traceback.format_exc()}"
         _emit(parser.emit_error(msg))
         return 1
-
-
-def _section_for_stage(stage: str) -> str:
-    for section, st in REPORT_SECTION_TO_STAGE.items():
-        if st == stage:
-            return section
-    return ""
 
 
 def main() -> int:
