@@ -1,0 +1,141 @@
+"""subprocess wrapper.
+
+start(): Popen 으로 _runner_entry.py 실행. 백그라운드 스레드가 stdout 파싱
+       → db 업데이트. 메인 스레드는 즉시 반환 (Streamlit polling).
+cancel(): PID 종료 시도 + DB status=cancelled.
+"""
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import threading
+from typing import Any
+
+from webui import db, parser
+
+
+def _spawn(ticker: str, trade_date: str) -> subprocess.Popen:
+    """별도 함수 — 테스트에서 patch."""
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env_file = os.path.join(project_root, ".env")
+    cmd = ["uv", "run"]
+    if os.path.exists(env_file):
+        cmd += ["--env-file", env_file]
+    cmd += ["python", "-X", "utf8", "-m", "webui._runner_entry", ticker, trade_date]
+    return subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        bufsize=1,
+        cwd=project_root,
+    )
+
+
+def _is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            PROCESS_QUERY = 0x0400
+            h = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY, False, pid)
+            if not h:
+                return False
+            exit_code = ctypes.c_ulong()
+            ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(exit_code))
+            ctypes.windll.kernel32.CloseHandle(h)
+            return exit_code.value == 259  # STILL_ACTIVE
+        os.kill(pid, 0)
+        return True
+    except (OSError, ProcessLookupError, PermissionError):
+        return False
+
+
+def _kill_pid(pid: int) -> None:
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"],
+                           capture_output=True, timeout=5)
+        else:
+            os.kill(pid, signal.SIGTERM)
+    except Exception:
+        pass
+
+
+def _drain(db_path: str, run_id: str, proc: subprocess.Popen) -> None:
+    """stdout을 끝까지 읽으며 parser → db 업데이트."""
+    error_text: str | None = None
+    final_emitted = False
+    try:
+        for raw in proc.stdout:
+            line = raw.rstrip("\n")
+            ev = parser.parse_line(line)
+            if ev is None:
+                continue
+            if ev["event"] == "analyst_start":
+                db.upsert_analyst(db_path, run_id, ev["stage"], "running")
+            elif ev["event"] == "analyst_done":
+                db.upsert_analyst(db_path, run_id, ev["stage"], "done")
+            elif ev["event"] == "report_chunk":
+                db.upsert_analyst(
+                    db_path, run_id, ev["stage"], "running", report=ev["text"]
+                )
+            elif ev["event"] == "final":
+                db.finish_run(
+                    db_path, run_id,
+                    status="completed",
+                    final_action=ev["action"],
+                    final_reasoning=ev["reasoning"],
+                    stop_loss=ev["stop_loss"],
+                    position_sizing=ev["position_sizing"],
+                )
+                final_emitted = True
+            elif ev["event"] == "error":
+                error_text = ev["message"]
+        proc.wait(timeout=30)
+    finally:
+        # 종료 처리
+        if not final_emitted:
+            stderr_tail = ""
+            try:
+                stderr_tail = (proc.stderr.read() if proc.stderr else "") or ""
+            except Exception:
+                pass
+            db.finish_run(
+                db_path, run_id,
+                status="failed",
+                error_message=(error_text or stderr_tail[-500:] or "abnormal exit"),
+            )
+
+
+def start(db_path: str, *, run_id: str, ticker: str, trade_date: str) -> threading.Thread:
+    """Popen 시작 + drain thread 시작. 메인 스레드 즉시 반환."""
+    if not db.get_run(db_path, run_id):
+        db.create_run(db_path, run_id=run_id, ticker=ticker, trade_date=trade_date)
+    proc = _spawn(ticker, trade_date)
+    db.set_pid(db_path, run_id, proc.pid)
+    t = threading.Thread(target=_drain, args=(db_path, run_id, proc), daemon=True)
+    t.start()
+    return t
+
+
+def cancel(db_path: str, run_id: str) -> None:
+    row = db.get_run(db_path, run_id)
+    if not row:
+        return
+    pid = row.get("pid") or 0
+    if pid and _is_alive(pid):
+        _kill_pid(pid)
+    db.finish_run(db_path, run_id, status="cancelled",
+                  error_message="cancelled by user")
+
+
+def is_alive(db_path: str, run_id: str) -> bool:
+    row = db.get_run(db_path, run_id)
+    if not row or not row.get("pid"):
+        return False
+    return _is_alive(row["pid"])
