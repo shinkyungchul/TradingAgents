@@ -28,7 +28,9 @@ def _spawn(
     env_file = os.path.join(project_root, ".env")
     cmd = ["uv", "run"]
     if os.path.exists(env_file):
-        cmd += ["--env-file", env_file]
+        # uv가 Windows 절대경로 backslash를 잘못 처리해서 ".env" relative로 전달.
+        # cwd=project_root 이라 안전.
+        cmd += ["--env-file", ".env"]
     cmd += ["python", "-X", "utf8", "-m", "webui._runner_entry", ticker, trade_date]
 
     env = os.environ.copy()
