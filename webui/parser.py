@@ -23,9 +23,9 @@ def parse_line(line: str) -> Optional[dict[str, Any]]:
     """파싱 가능한 라인은 dict, 아니면 None."""
     if not line.startswith(_PREFIX):
         return None
+    # stage 키와 action(BUY/HOLD/SELL)은 `::`를 포함하지 않는다고 가정.
+    # base64 payload는 [A-Za-z0-9+/=] 만 사용하므로 안전.
     parts = line[len(_PREFIX):].split("::")
-    if not parts:
-        return None
     event = parts[0]
     try:
         if event in ("analyst_start", "analyst_done") and len(parts) == 2:
@@ -44,7 +44,8 @@ def parse_line(line: str) -> Optional[dict[str, Any]]:
             }
         if event == "error" and len(parts) == 2:
             return {"event": "error", "message": _b64decode(parts[1])}
-    except (ValueError, base64.binascii.Error):
+    except (ValueError, UnicodeDecodeError, base64.binascii.Error):
+        # base64 / utf-8 / float 변환 실패 모두 graceful 처리
         return None
     return None
 
