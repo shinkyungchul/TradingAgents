@@ -70,3 +70,6 @@ def render(db_path: str, *, ticker: str | None, model_cfg: dict) -> None:
                 st.rerun()
             if run["status"] in ("completed", "failed", "cancelled"):
                 st.session_state.pop("active_run_id", None)
+        else:
+            # run row가 사라진 경우 — stale session 키 제거하여 submit 버튼 복구
+            st.session_state.pop("active_run_id", None)
