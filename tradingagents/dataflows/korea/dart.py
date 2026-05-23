@@ -73,8 +73,8 @@ def to_dart_corp_code(krx_code: str):
         return None
 
 
-def fetch_company_overview(code: str):
-    """기업개황. 키 없거나 DART corp_code 매핑 없으면 None."""
+def fetch_company_overview_raw(code: str):
+    """기업개황 raw dict. 키 없거나 매핑 없거나 실패면 None."""
     key = dart_api_key()
     if not key:
         return None
@@ -89,6 +89,14 @@ def fetch_company_overview(code: str):
     resp.raise_for_status()
     data = resp.json()
     if data.get("status") != "000":
+        return None
+    return data
+
+
+def fetch_company_overview(code: str):
+    """기업개황 (vendor interface, string). 키 없거나 매핑 없으면 None."""
+    data = fetch_company_overview_raw(code)
+    if not data:
         return None
     return "\n".join(f"{k}: {v}" for k, v in data.items() if v)
 

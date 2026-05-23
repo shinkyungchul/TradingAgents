@@ -10,7 +10,7 @@ import streamlit as st
 
 from tradingagents.dataflows.korea._common import normalize_kr_ticker
 from tradingagents.dataflows.korea.price import load_ohlcv_kr
-from tradingagents.dataflows.korea.dart import fetch_company_overview
+from tradingagents.dataflows.korea.dart import fetch_company_overview_raw
 
 _PURE_NUMERIC_RE = re.compile(r"^\d{1,6}$")
 
@@ -53,7 +53,7 @@ def _load_price_df(code: str, days: int = 365) -> pd.DataFrame:
 
 def _load_overview(code: str) -> dict[str, Any]:
     try:
-        return fetch_company_overview(code) or {}
+        return fetch_company_overview_raw(code) or {}
     except Exception:
         return {}
 
