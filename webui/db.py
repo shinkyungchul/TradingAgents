@@ -173,3 +173,14 @@ def list_runs(db_path: str, *, limit: int = 50) -> list[dict[str, Any]]:
             "SELECT * FROM runs ORDER BY started_at DESC, run_id DESC LIMIT ?", (limit,)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def count_runs_today(db_path: str) -> int:
+    """오늘(UTC) 시작된 run 개수. 일일 한도 계산용."""
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    with _conn(db_path) as c:
+        row = c.execute(
+            "SELECT COUNT(*) AS cnt FROM runs WHERE started_at LIKE ?",
+            (f"{today}%",),
+        ).fetchone()
+    return int(row["cnt"]) if row else 0

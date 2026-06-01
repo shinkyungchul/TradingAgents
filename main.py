@@ -12,7 +12,7 @@ config = DEFAULT_CONFIG.copy()
 ta = TradingAgentsGraph(debug=True, config=config)
 
 # forward propagate
-_, decision = ta.propagate("NVDA", "2024-05-10")
+_, decision = ta.propagate("178320", "2026-05-21")  # 서진시스템 (KOSDAQ)
 print(decision)
 
 # Memorize mistakes and reflect

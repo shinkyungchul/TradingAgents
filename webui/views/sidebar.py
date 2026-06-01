@@ -8,7 +8,7 @@ from webui import db
 
 PROVIDERS = {
     "anthropic": {
-        "deep":  ["claude-opus-4-7", "claude-sonnet-4-6"],
+        "deep":  ["claude-sonnet-4-6", "claude-opus-4-7"],
         "quick": ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"],
     },
     "openai": {

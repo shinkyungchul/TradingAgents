@@ -21,17 +21,12 @@ def _spawn(
 ) -> subprocess.Popen:
     """별도 함수 — 테스트에서 patch.
 
-    model_cfg: {"provider": ..., "deep_llm": ..., "quick_llm": ...} → subprocess env에
-    TRADINGAGENTS_* override로 주입. DEFAULT_CONFIG 가 import 시점에 이 env vars를 읽음.
+    sys.executable 직접 실행 (Streamlit Cloud 호환 — uv 비의존). API 키 등은
+    app.py 가 st.secrets / .env 에서 os.environ 에 미리 주입하므로 Popen 이
+    그대로 상속. model_cfg 는 TRADINGAGENTS_* override 로 추가 주입.
     """
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env_file = os.path.join(project_root, ".env")
-    cmd = ["uv", "run"]
-    if os.path.exists(env_file):
-        # uv가 Windows 절대경로 backslash를 잘못 처리해서 ".env" relative로 전달.
-        # cwd=project_root 이라 안전.
-        cmd += ["--env-file", ".env"]
-    cmd += ["python", "-X", "utf8", "-m", "webui._runner_entry", ticker, trade_date]
+    cmd = [sys.executable, "-X", "utf8", "-m", "webui._runner_entry", ticker, trade_date]
 
     env = os.environ.copy()
     if model_cfg:
